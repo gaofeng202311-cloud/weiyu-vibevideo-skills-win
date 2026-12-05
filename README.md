@@ -1,0 +1,115 @@
+# 喂鱼 AI 剪辑 Skills：人后大字 + 圆窗关系图
+
+> 作者：**喂鱼**（sakuraoxo）· 源码公开 · **个人免费使用 · 禁止商用** · [CC BY-NC-SA 4.0](LICENSE)
+
+把一条口播、直播或访谈视频交给 AI（Claude Code / Codex），它会按这套流程完成内容重构、开头、标题、封面、精剪、字幕，最后包装成两种竖屏风格：
+
+- **人后大字**（`skills/behind-word-viz`）：人在画面下半，关键判断词做成「人物背后、背景之上」的大字，头顶区放真图卡和母题动效，双语字幕。
+- **圆窗关系图**（`skills/pip-board-viz`）：讲到人物或公司关系时，人缩进右上角金边圆窗，中间用关系图讲谁跟谁的关系，镜头推到谁、谁就清晰。
+
+## 作者
+
+| | |
+|---|---|
+| 作者 | 喂鱼（sakuraoxo），AI+IP 操盘手 |
+| 抖音 | 喂鱼AI+IP操盘手（抖音号 `sakura_oLo`）· 喂鱼（抖音号 `83913440`） |
+| B 站 | 喂鱼oxo |
+| GitHub | [@sakuraoxo-clio](https://github.com/sakuraoxo-clio) |
+| 个人说明书 | [喂鱼的个人说明书&宝藏库](https://sakuraoxo.feishu.cn/wiki/W3nJwDyznigDBGknGacco1SbnWe) |
+| 其他资料 | [AI做剪辑/视频/动效入门参考](https://sakuraoxo.feishu.cn/wiki/FQzywxxCviXQQGkJzHAch6mFnBc) · [AI 做视频实践复盘](https://sakuraoxo.feishu.cn/wiki/PwGIwlwq5iDKSbkDkaIcSolEnSb) |
+
+用这套 skill 做出来的视频、文章或二次开发，请保留署名「喂鱼（sakuraoxo）」和本仓库链接。
+
+## 做出来的效果
+
+这套流程给泡泡老师的抖音号「水球泡」剪切片（截图经本人同意公开）：
+
+- 近 30 天投稿 25 条，**播放 606.5 万（+1146%）**，点赞 20.4 万（+1753%），作品搜索 58.3 万，封面点击率 36.29%
+- 近 7 日播放 122.1 万，**超过 98.48% 的同类作者**
+- 单条最高 412.2 万播放；多条 15 万–33.5 万
+
+| 账号 | 作品墙（人后大字封面） | 作品墙 |
+|---|---|---|
+| ![](docs/showcase/01-account.jpg) | ![](docs/showcase/02-works-wall.jpg) | ![](docs/showcase/03-works-wall-2.jpg) |
+
+| 近 30 天数据 | 圆窗关系图成片 | 讲解类成片 |
+|---|---|---|
+| ![](docs/showcase/04-data-30days.jpg) | ![](docs/showcase/06-video-relation-graph.jpg) | ![](docs/showcase/05-video-riemann.jpg) |
+
+## 交给 AI 的话
+
+```text
+请用这个仓库帮我剪视频：https://github.com/sakuraoxo-clio/weiyu-vibevideo-skills
+克隆后运行 ./setup.sh，读 AGENTS.md，按里面的流程处理这条视频：<视频路径>
+```
+
+## 内容
+
+| 位置 | 内容 |
+|---|---|
+| `AGENTS.md` | AI 执行手册，从这里开始 |
+| `skills/behind-word-viz` | 人后大字风格包、模板、字体和音效 |
+| `skills/pip-board-viz` | 圆窗关系图风格包、模板、字体和音效 |
+| `skills/remotion-cut` | 转写、按字气口剪辑、Studio 预览 |
+| `skills/live-clip` | 选题、重构、精剪规则、发布包 |
+| `skills/hook-opening` | 开头方法和钩子库 |
+| `tools/gate.py` | 分阶段过关检查，防止 AI 偷懒跳步 |
+| `tools/render_helper.py` | 渲染助手：在沙箱外替 Codex 跑渲染、预览、抠像、导出 |
+| `cases/` | 人后大字 5 个、圆窗关系图 5 个已定稿案例的源码 |
+
+公开版不含剪映草稿解密/写回工具，默认全程走 Remotion，不需要剪映。
+
+## 环境
+
+默认流程全程 Remotion，需要 macOS（人像抠像用 Vision）、Python 3.10+、Node 18+ 和 ffmpeg。`./setup.sh` 会自动找 3.10 以上的 Python（macOS 自带的 `python3` 是 3.9，不够用），在仓库里建 `.venv` 并把依赖装进去；找不到时会报错并给出安装命令。之后命令照常写 `python3 …`，仓库里的脚本会自己改用 `.venv`，不用手动激活。
+
+## 用 Codex 默认沙箱时：开两个终端
+
+Codex 的默认沙箱（`workspace-write`）里 Chromium 和 Vision 起不来，Remotion 的预览、渲染、抠像都会失败。不用关沙箱，另开一个普通终端跑渲染助手：
+
+```bash
+# 终端 1（普通终端，一直开着，Ctrl-C 结束）
+cd weiyu-vibevideo-skills
+./setup.sh
+python3 tools/render_helper.py
+
+# 终端 2
+cd weiyu-vibevideo-skills
+codex        # 照常在默认沙箱里工作，AI 会自己用 tools/render_request.py
+```
+
+- 第一次启动会联网装一份依赖（`npm ci --ignore-scripts`，约 300MB）和 Remotion 用的 Chrome（约 190MB），再建一个助手自己的 Python 环境（numpy、pillow、fonttools），都放在 `~/.render-helper/`。助手在沙箱外，不用仓库里的 `.venv`；`python3` 低于 3.10 时它会自动换用机器上的 3.10+。每个工程的 `node_modules` 从这里克隆（APFS 上不占空间）。已有同版本依赖时可以不联网：`python3 tools/render_helper.py --seed <某工程>/node_modules`。
+- 成片默认只能导到工程目录里。要直接导到别处：`python3 tools/render_helper.py --allow-output ~/Movies/成片`。
+- 工具包更新（`git pull` 或提交）后重启助手。它只执行启动时那个提交里的工具，仓库里的工具被改动时会拒绝请求。
+- 仓库是直接拷来的、不是 git 仓库时，助手没有提交版本可对照：确认 `tools/`、`skills/`、`cases/` 是你信任的版本后加 `--trust-worktree` 启动。
+- `~/.render-helper/` 必须在沙箱写不到的地方（默认就是）。如果你给 Codex 额外开了主目录的写权限，用 `--state <目录>` 换一个它写不到的位置。
+
+助手只做固定的几件事（预览、单帧、联系表、抠像、人脸跟踪、封面抠像、HDR 转 SDR、闸门里的渲染、导出），命令由它自己拼，不接受任意命令；导出前仍要过闸门并有你说导出的原话。子进程不带你终端里的环境变量（令牌、代理、SSH 都不带），不跑 `npm install` 和任何 package script。
+
+**仍然存在的风险：** 工程里的 TS/TSX 会在沙箱外被打包并在 Chromium 里执行，等于拥有你账号的权限；Studio 开着时本机其他进程也能访问它的端口（只监听本机）。只对你信任的工程、你看得住的 AI 开这个助手，不用时关掉。
+
+## 预览案例
+
+```bash
+python3 cases/prepare_case.py 01-1104-创业是事找人
+cd cases/01-1104-创业是事找人
+npm i
+npx remotion studio src/index.ts
+```
+
+圆窗关系图案例：
+
+```bash
+python3 cases/pip-board/prepare_case.py 01-1022-只打顺风局上不了分
+cd cases/pip-board/01-1022-只打顺风局上不了分
+npm i
+npx remotion studio src/index.ts
+```
+
+案例不含原片，预览时人物位置是灰色占位，包装、字幕、标题和动效都是真实的。
+
+## 许可
+
+- 本仓库的代码、文档、模板和案例源码采用 [CC BY-NC-SA 4.0](LICENSE)（署名-非商业性使用-相同方式共享）：**个人可以免费使用、修改和分享，必须署名喂鱼并附仓库链接，不得用于商业用途，改编后须以相同协议发布。**
+- 商业使用（付费课程、代剪接单、企业内训、打包售卖、SaaS 等）请先联系作者取得授权。
+- 字体、音效、图片和案例里的人物内容另有说明，见 [NOTICE.md](NOTICE.md)。
