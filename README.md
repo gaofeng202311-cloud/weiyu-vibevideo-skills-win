@@ -16,9 +16,19 @@
 | B 站 | 喂鱼oxo |
 | GitHub | [@sakuraoxo-clio](https://github.com/sakuraoxo-clio) |
 | 个人说明书 | [喂鱼的个人说明书&宝藏库](https://sakuraoxo.feishu.cn/wiki/W3nJwDyznigDBGknGacco1SbnWe) |
-| 其他资料 | [AI做剪辑/视频/动效入门参考](https://sakuraoxo.feishu.cn/wiki/FQzywxxCviXQQGkJzHAch6mFnBc) · [AI 做视频实践复盘](https://sakuraoxo.feishu.cn/wiki/PwGIwlwq5iDKSbkDkaIcSolEnSb) |
+| 教程与交流群 | 见下方「教程与交流」 |
 
 用这套 skill 做出来的视频、文章或二次开发，请保留署名「喂鱼（sakuraoxo）」和本仓库链接。
+
+## 教程与交流
+
+我之前做的教程和资料都在飞书知识库里，里面也有讨论交流群的入口：
+
+- [喂鱼的个人说明书&宝藏库](https://sakuraoxo.feishu.cn/wiki/W3nJwDyznigDBGknGacco1SbnWe)
+- [AI做剪辑/视频/动效入门参考](https://sakuraoxo.feishu.cn/wiki/FQzywxxCviXQQGkJzHAch6mFnBc)
+- [AI 做视频实践复盘](https://sakuraoxo.feishu.cn/wiki/PwGIwlwq5iDKSbkDkaIcSolEnSb)
+- [AI视频外挂库](https://sakuraoxo.feishu.cn/wiki/A0oowla6ciMRXmkWEybcM9HjnCh)
+- [AI视频剪辑素材](https://sakuraoxo.feishu.cn/wiki/L4Jdwvh9GiWSdQkdJ27c2Mz9nLW)
 
 ## 做出来的效果
 
