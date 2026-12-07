@@ -35,6 +35,13 @@ def run(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
 
 
+IS_WIN = os.name == "nt"
+BIN_DIR = "Scripts" if IS_WIN else "bin"
+PY_EXE = "python.exe" if IS_WIN else "python"
+PY_CMD = "python.exe" if IS_WIN else "python3"
+
+
+@unittest.skipIf(IS_WIN, "setup.sh 测试仅用于 POSIX/macOS；Windows 使用 setup.py")
 class Setup(unittest.TestCase):
     """setup.sh：默认 python3 是 3.9 时要自己找到 3.10+，建 .venv，依赖和模型都用它。"""
 
@@ -202,7 +209,7 @@ except ImportError: pass
 import shutil
 print("PREFIX=" + os.path.realpath(sys.prefix))
 print("ARGS=" + "|".join(sys.argv[1:]))
-print("PY3=" + str(shutil.which("python3")))
+print("PY3=" + str(shutil.which("python.exe" if os.name == "nt" else "python3")))
 '''
 
 
@@ -218,7 +225,7 @@ class Bootstrap(unittest.TestCase):
         (cls.kit / "skills/x/scripts").mkdir(parents=True)
         shutil.copy2(KIT / "tools/kit_python.py", cls.kit / "tools/kit_python.py")
         cls.script = cls.kit / "skills/x/scripts/hello.py"
-        cls.script.write_text(SCRIPT)
+        cls.script.write_text(SCRIPT, encoding="utf-8")
         cls.venv = cls.kit / ".venv"
         cls.base = getattr(sys, "_base_executable", None) or sys.executable
         r = run([cls.base, "-m", "venv", "--without-pip", cls.tmp / "venv-made"])
@@ -248,7 +255,9 @@ class Bootstrap(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(out["PREFIX"], str(self.venv))
         self.assertEqual(out["ARGS"], "a b|--flag|中文")
-        self.assertEqual(out["PY3"], str(self.venv / "bin/python3"), "脚本再调用的 python3 也要是 .venv 的")
+        self.assertEqual(out["PY3"].lower() if IS_WIN else out["PY3"],
+                         str(self.venv / BIN_DIR / PY_CMD).lower() if IS_WIN else str(self.venv / BIN_DIR / PY_CMD),
+                         "脚本再调用的 python 也要是 .venv 的")
 
     def test_relative_path_from_other_directory(self):
         self.with_venv()
@@ -257,10 +266,12 @@ class Bootstrap(unittest.TestCase):
 
     def test_already_in_venv_only_fixes_path(self):
         self.with_venv()
-        r, out = self.hello(python=self.venv / "bin/python", PATH="/usr/bin:/bin")
+        safe_path = os.path.dirname(self.base) if IS_WIN else "/usr/bin:/bin"
+        r, out = self.hello(python=self.venv / BIN_DIR / PY_EXE, PATH=safe_path)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(out["PREFIX"], str(self.venv))
-        self.assertEqual(out["PY3"], str(self.venv / "bin/python3"))
+        self.assertEqual(out["PY3"].lower() if IS_WIN else out["PY3"],
+                         str(self.venv / BIN_DIR / PY_CMD).lower() if IS_WIN else str(self.venv / BIN_DIR / PY_CMD))
 
     def test_no_venv_keeps_current_python(self):
         r, out = self.hello("x")
@@ -269,26 +280,38 @@ class Bootstrap(unittest.TestCase):
 
     def test_render_helper_children_never_use_repo_venv(self):
         self.with_venv()
-        r, out = self.hello(RENDER_HELPER="1", PATH="/usr/bin:/bin")
+        safe_path = os.path.dirname(self.base) if IS_WIN else "/usr/bin:/bin"
+        r, out = self.hello(RENDER_HELPER="1", PATH=safe_path)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotEqual(out["PREFIX"], str(self.venv))
-        self.assertNotEqual(out["PY3"], str(self.venv / "bin/python3"))
+        self.assertNotEqual(out["PY3"].lower() if IS_WIN else out["PY3"],
+                            str(self.venv / BIN_DIR / PY_CMD).lower() if IS_WIN else str(self.venv / BIN_DIR / PY_CMD))
 
     def test_broken_venv_does_not_loop(self):
-        (self.venv / "bin").mkdir(parents=True)
-        (self.venv / "bin/python").symlink_to(self.tmp / "gone/python3.11")
-        r, out = self.hello()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotEqual(out["PREFIX"], str(self.venv))
-        (self.venv / "bin/python").unlink()
-        (self.venv / "bin/python").symlink_to(self.base)       # 能跑但不是虚拟环境：转一次就停
-        r, out = self.hello()
-        self.assertEqual(r.returncode, 0, r.stderr)
+        (self.venv / BIN_DIR).mkdir(parents=True)
+        py_path = self.venv / BIN_DIR / PY_EXE
+        if IS_WIN:
+            py_path.write_text("not a real exe", encoding="utf-8")
+            r, out = self.hello()
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotEqual(out["PREFIX"], str(self.venv))
+            shutil.copy2(self.base, py_path)
+            r, out = self.hello()
+            self.assertEqual(r.returncode, 0, r.stderr)
+        else:
+            py_path.symlink_to(self.tmp / "gone/python3.11")
+            r, out = self.hello()
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotEqual(out["PREFIX"], str(self.venv))
+            py_path.unlink()
+            py_path.symlink_to(self.base)       # 能跑但不是虚拟环境：转一次就停
+            r, out = self.hello()
+            self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_only_scripts_inside_the_kit_are_switched(self):
         self.with_venv()
         outside = self.tmp / "elsewhere.py"
-        outside.write_text(f"import sys\nsys.path.append({str(self.kit / 'tools')!r})\nimport kit_python\nprint('PREFIX=' + sys.prefix)\n")
+        outside.write_text(f"import sys\nsys.path.append({str(self.kit / 'tools')!r})\nimport kit_python\nprint('PREFIX=' + sys.prefix)\n", encoding="utf-8")
         r = run([self.base, outside], env=self.env)
         self.assertNotIn(str(self.venv), r.stdout, r.stderr)
         r = run([self.base, "-c", f"import sys\nsys.path.append({str(self.kit / 'tools')!r})\nimport kit_python\nprint('PREFIX=' + sys.prefix)"], env=self.env)
@@ -296,10 +319,10 @@ class Bootstrap(unittest.TestCase):
 
     def test_too_old_without_venv_says_run_setup(self):
         low = self.kit / "skills/x/scripts/low.py"
-        low.write_text(SCRIPT + "kit_python.MIN = (99, 0)\nkit_python.ensure()\nprint('不该到这里')\n")
+        low.write_text(SCRIPT + "kit_python.MIN = (99, 0)\nkit_python.ensure()\nprint('不该到这里')\n", encoding="utf-8")
         r = run([self.base, low], env=self.env, cwd=self.kit)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("./setup.sh", r.stderr)
+        self.assertIn("python setup.py" if IS_WIN else "./setup.sh", r.stderr)
         self.assertIn("Python 99.0 以上", r.stderr)
         self.assertNotIn("不该到这里", r.stdout)
 

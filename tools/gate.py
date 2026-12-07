@@ -196,6 +196,70 @@ def run(cmd, timeout=1800, cwd=None):
         return subprocess.CompletedProcess(cmd, 127, "", str(e))
 
 
+def _node_bin(base, name):
+    bin_dir = Path(base) / "node_modules/.bin"
+    if os.name == "nt":
+        cmd = bin_dir / f"{name}.cmd"
+        if cmd.exists():
+            return cmd
+    return bin_dir / name
+
+
+def _link_dir(dst, src):
+    dst, src = Path(dst), Path(src).resolve()
+    if os.name == "nt":
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(dst), str(src)], capture_output=True, text=True)
+        if r.returncode == 0:
+            return
+        shutil.copytree(src, dst)
+    else:
+        dst.symlink_to(src)
+
+
+def _unlink_dir(dst):
+    dst = Path(dst)
+    if os.name == "nt" and dst.exists():
+        try:
+            os.rmdir(dst)  # removes NTFS junction without touching target
+            return
+        except OSError:
+            pass
+    if dst.is_symlink():
+        dst.unlink()
+
+
+def _jpeg_seq_raw(folder, vf):
+    names = sorted(Path(folder).glob("*.jpeg"))
+    if not names:
+        return b""
+    payload = b"".join(p.read_bytes() for p in names)
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "image2pipe", "-framerate", str(RHYTHM_FPS), "-vcodec", "mjpeg", "-i", "-",
+         "-vf", vf, "-f", "rawvideo", "-"],
+        input=payload, capture_output=True,
+    ).stdout
+
+
+def _run_remotion_seq(cwd, remotion_bin, comp, out_dir, nth, scale, props_json=None, public_dir=None, timeout=3600):
+    seq_win = ROOT / "tools/remotion_seq_win.mjs"
+    if os.name == "nt" and seq_win.is_file() and (Path(cwd) / "node_modules/@remotion/renderer").is_dir():
+        cmd = ["node", seq_win, "--entry", "src/index.ts", "--comp", comp, "--out", out_dir,
+               "--nth", str(nth), "--scale", str(scale)]
+        if props_json:
+            cmd += ["--props-json", props_json]
+        if public_dir:
+            cmd += ["--public-dir", public_dir]
+        return run(cmd, timeout, cwd=cwd)
+    cmd = [remotion_bin, "render", "src/index.ts", comp, out_dir, "--sequence", f"--every-nth-frame={nth}",
+           "--image-format=jpeg", f"--scale={scale}", "--muted", "--concurrency=4"]
+    if props_json:
+        cmd.append(f"--props={props_json}")
+    if public_dir:
+        cmd.append(f"--public-dir={public_dir}")
+    cmd.append("--log=error")
+    return run(cmd, timeout, cwd=cwd)
+
+
 def seal_of(stamp):
     body = {k: stamp.get(k) for k in ("stage", "gate_sha256", "prev", "files", "style")}
     return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -359,7 +423,7 @@ def check_tool_integrity(g):
         g.check(True, "闸门完整性：工具包不是 git 仓库，无法比对提交版本")
         return
     tools = (GATE_FILE, AV_SYNC) + ((PIP_CHECK_INPUT, PIP_FONT_CHECK, PIP_TEMPLATE / "qa.mjs") if project_style(g.project) == PIP_STYLE else ())
-    rels = [str(p.relative_to(ROOT)) for p in tools]
+    rels = [p.relative_to(ROOT).as_posix() for p in tools]
     tracked = run(["git", "-C", ROOT, "ls-files", "--error-unmatch", *rels], 20).returncode == 0
     clean = run(["git", "-C", ROOT, "diff", "--quiet", "HEAD", "--", *rels], 20).returncode == 0
     g.check(tracked and clean, "闸门完整性：gate.py、fix_av_sync.py" + ("、圆窗检查脚本" if len(rels) > 2 else "") + " 与 git 提交一致",
@@ -823,7 +887,7 @@ def check_review(g, clips, frames_by_clip, sources):
         sheets += got
     newest_src = max((mtime(g.path(s)) for s in sources if g.path(s).exists()), default=0)
     for s in sheets:
-        rel = str(s.relative_to(g.project))
+        rel = s.relative_to(g.project).as_posix()
         g.files.add(rel)
         g.check(mtime(s) > newest_src, f"{s.name} 比 src 和包装数据新", "代码改过，重跑 review.sh 并重新看图")
         size, contrast = image_info(s)
@@ -837,7 +901,7 @@ def check_review_notes(g, sheets, fix):
         return
     if sheets:
         for s in sheets:
-            g.newer("_gate/review.md", str(s.relative_to(g.project)), "看完最新联系表后更新 review.md")
+            g.newer("_gate/review.md", s.relative_to(g.project).as_posix(), "看完最新联系表后更新 review.md")
     text = review.read_text(encoding="utf-8")
     g.check(not PLACEHOLDER.search(text), "review.md 没有占位内容", fix)
     listed = review_sections(text)
@@ -932,9 +996,9 @@ def stage_package(g):
             g.check(has_foreground(code), f"{c_rel} 有前景母题（Appear 内有组件）", "至少放一个贯穿母题或真图卡")
             check_originality(g, c_rel, source, subs)
         g.check(any(i.startswith(f"{up}-") for i in ids), f"Root 有 {up}-片名", f"在 Root.tsx 加 {up}-片名")
-    for rel in sorted(str(p.relative_to(g.project)) for p in g.path("src").glob("*.ts*")):
+    for rel in sorted(p.relative_to(g.project).as_posix() for p in g.path("src").glob("*.ts*")):
         g.files.add(rel)
-    tsc = g.path("node_modules/.bin/tsc")
+    tsc = _node_bin(g.project, "tsc")
     if g.check(tsc.exists(), "工程已安装 TypeScript", f"运行 npm --prefix {g.project} install"):
         r = run([tsc, "--noEmit", "-p", g.project], 300, cwd=g.project)
         tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[:8])
@@ -1046,7 +1110,7 @@ def receipt_docs(stage, case, style=BEHIND_STYLE):
     docs = list(PIP_RECEIPT_DOCS if stage == "package" and style == PIP_STYLE else RECEIPT_DOCS.get(stage, []))
     if stage == "package" and case:
         found = case_sources(style, case)
-        docs += [str(found[0].relative_to(ROOT))] if found else []
+        docs += [found[0].relative_to(ROOT).as_posix()] if found else []
     return docs
 
 
@@ -1321,9 +1385,7 @@ def rhythm_metrics(folder):
     names = sorted(Path(folder).glob("*.jpeg"))
     if not names:
         return None
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-framerate", str(RHYTHM_FPS), "-pattern_type", "glob", "-i", "*.jpeg", "-vf",
-                          f"crop=iw:ih*630/1920:0:ih*110/1920,scale={RHYTHM_W}:{RHYTHM_H},format=gray", "-f", "rawvideo", "-"],
-                         cwd=folder, capture_output=True).stdout
+    raw = _jpeg_seq_raw(folder, f"crop=iw:ih*630/1920:0:ih*110/1920,scale={RHYTHM_W}:{RHYTHM_H},format=gray")
     size = RHYTHM_W * RHYTHM_H
     frames = [raw[i:i + size] for i in range(0, len(raw) - size + 1, size)][int(TITLE_SECONDS * RHYTHM_FPS):]
     if len(frames) < 2:
@@ -1335,15 +1397,14 @@ def rhythm_metrics(folder):
 
 
 def check_rhythm(g, n, comp, subs):
-    remotion = g.path("node_modules/.bin/remotion")
+    remotion = _node_bin(g.project, "remotion")
     if not g.check(remotion.exists(), f"{n} 能渲染包装层", f"运行 npm --prefix {g.project} install"):
         return
     tmp = g.path("_gate/rhythm_tmp")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     try:
-        r = run([remotion, "render", "src/index.ts", comp, f"_gate/rhythm_tmp/{n}", "--sequence", f"--every-nth-frame={FPS // RHYTHM_FPS}", "--image-format=jpeg",
-                 "--scale=0.25", "--muted", "--concurrency=4", '--props={"overlayOnly":true}', "--log=error"], 3600, cwd=g.project)
+        r = _run_remotion_seq(g.project, remotion, comp, f"_gate/rhythm_tmp/{n}", FPS // RHYTHM_FPS, 0.25, props_json='{"overlayOnly":true}', timeout=3600)
         m = rhythm_metrics(tmp / n) if r.returncode == 0 else None
         if not g.check(m is not None, f"{n} 包装层渲染成功", "修掉渲染错误：" + (r.stderr or r.stdout).strip()[:200]):
             return
@@ -1398,7 +1459,7 @@ def src_digest(project):
     h = hashlib.sha256()
     if project_style(project) == PIP_STYLE:
         for f in sorted(p for p in (project / "src").rglob("*") if p.is_file() and p.suffix in (".ts", ".tsx", ".json", ".css")):
-            h.update(str(f.relative_to(project)).encode("utf-8") + sha256(f).encode())
+            h.update(f.relative_to(project).as_posix().encode("utf-8") + sha256(f).encode())
         return h.hexdigest()
     for f in sorted((project / "src").glob("*.ts*")):
         h.update(f.name.encode("utf-8") + sha256(f).encode())
@@ -1462,7 +1523,7 @@ def build_compare(project, case, out):
         r = run([sys.executable, "prepare_case.py", "case"], 600, cwd=tmp)
         if r.returncode:
             return "案例占位文件生成失败：" + r.stderr.strip()[-160:]
-        (tmp / "case/node_modules").symlink_to((project / "node_modules").resolve())
+        _link_dir(tmp / "case/node_modules", project / "node_modules")
         root = (tmp / "case/src/Root.tsx").read_text(encoding="utf-8")
         data = (tmp / "case/src/data.ts").read_text(encoding="utf-8")
         comp = re.search(r'id="(C\d+-[^"]+)"', root)
@@ -1470,13 +1531,13 @@ def build_compare(project, case, out):
         if not comp or not dur:
             return "案例没有 Composition 或时长"
         nth = max(1, int(float(dur.group(1)) * FPS / 6))
-        r = run([tmp / "case/node_modules/.bin/remotion", "render", "src/index.ts", comp.group(1), "rf_frames", "--sequence", f"--every-nth-frame={nth}",
-                 "--image-format=jpeg", "--scale=0.3", "--muted", "--concurrency=4", "--log=error"], 1800, cwd=tmp / "case")
+        r = _run_remotion_seq(tmp / "case", _node_bin(tmp / "case", "remotion"), comp.group(1), "rf_frames", nth, 0.3, timeout=1800)
         theirs = sorted((tmp / "case/rf_frames").glob("*.jpeg"))
         if r.returncode or not theirs:
             return "案例渲染失败：" + (r.stderr or r.stdout).strip()[:160]
         return tile_compare(frames, theirs, out)
     finally:
+        _unlink_dir(tmp / "case/node_modules")
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -1496,7 +1557,7 @@ def link_tree(src, dst, skip=()):
     """用硬链接铺一份目录（同盘不占空间），跨盘时退回复制。"""
     for f in src.rglob("*"):
         rel = f.relative_to(src)
-        if str(rel) in skip or not f.is_file():
+        if rel.as_posix() in skip or not f.is_file():
             continue
         target = dst / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1531,15 +1592,15 @@ def build_compare_pip(project, case, out):
         shutil.copy2(PIP_PACK / "assets/fonts/Cherolina.otf", public / "fonts/Cherolina.otf")
         if placeholder_aroll(public / "aroll.mp4", count).returncode:
             return "案例占位口播生成失败"
-        (tmp / "case/node_modules").symlink_to((project / "node_modules").resolve())
+        _link_dir(tmp / "case/node_modules", project / "node_modules")
         nth = max(1, count // 6)
-        r = run([tmp / "case/node_modules/.bin/remotion", "render", "src/index.ts", "Main", "rf_frames", "--sequence", f"--every-nth-frame={nth}",
-                 "--image-format=jpeg", "--scale=0.3", "--muted", "--concurrency=4", "--log=error"], 1800, cwd=tmp / "case")
+        r = _run_remotion_seq(tmp / "case", _node_bin(tmp / "case", "remotion"), "Main", "rf_frames", nth, 0.3, timeout=1800)
         theirs = sorted((tmp / "case/rf_frames").glob("*.jpeg"))
         if r.returncode or len(theirs) < 6:
             return "案例渲染失败：" + (r.stderr or r.stdout).strip()[:160]
         return tile_compare(frames, theirs, out)
     finally:
+        _unlink_dir(tmp / "case/node_modules")
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -1669,14 +1730,14 @@ def check_rounds(g):
         folder = g.path(f"_gate/rounds/round-{r['n']}")
         md = folder / "round.md"
         g.check(md.is_file() and sha256(md) == r["md"], f"第 {r['n']} 轮记录未被改动", "不要改已提交的轮次")
-        g.files.add(str((folder / "round.json").relative_to(g.project)))
+        g.files.add((folder / "round.json").relative_to(g.project).as_posix())
         if md.is_file():
-            g.files.add(str(md.relative_to(g.project)))
+            g.files.add(md.relative_to(g.project).as_posix())
     last = rounds[-1]
     g.check(last["final"], "最后一轮是 --final", fix)
     compare = g.path(f"_gate/rounds/round-{last['n']}/compare.jpg")
     if g.check(compare.is_file() and last["compare"] == sha256(compare), "最后一轮的并排对比图有效", fix):
-        g.files.add(str(compare.relative_to(g.project)))
+        g.files.add(compare.relative_to(g.project).as_posix())
     g.check(last["src"] == src_digest(g.project), "最后一轮审的就是当前 src", "改过代码要再审一轮")
     g.check(last["sheets"] == sheet_digest(current_sheets(g.project)), "最后一轮审的就是当前联系表", "重出联系表后要再审一轮")
 
@@ -1850,7 +1911,7 @@ def check_pip_qa(g, dur, sources):
     g.check(want > 0 and len(sheets) == want, f"QA 联系表数量正确（{len(sheets)}/{want}）", fix)
     newest_src = max((mtime(g.path(s)) for s in sources if g.path(s).exists()), default=0)
     for s in sheets:
-        g.files.add(str(s.relative_to(g.project)))
+        g.files.add(s.relative_to(g.project).as_posix())
         g.check(mtime(s) > newest_src, f"{s.name} 比 src 和包装数据新", "代码改过，重跑 qa.mjs 并重新看图")
         size, contrast = image_info(s)
         g.check(size == (PIP_SHEET_W, PIP_SHEET_H) and contrast >= SHEET_MIN_CONTRAST, f"{s.name} 是真实联系表（尺寸 {size}，亮度范围 {contrast}）", "只能用 qa.mjs 生成，不能放假图")
@@ -1861,9 +1922,7 @@ def pip_rhythm_metrics(folder):
     names = sorted(Path(folder).glob("*.jpeg"))
     if not names:
         return None
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-framerate", str(RHYTHM_FPS), "-pattern_type", "glob", "-i", "*.jpeg", "-vf",
-                          f"crop=iw:ih*740/1920:0:ih*660/1920,scale={RHYTHM_W}:{RHYTHM_H},format=gray", "-f", "rawvideo", "-"],
-                         cwd=folder, capture_output=True).stdout
+    raw = _jpeg_seq_raw(folder, f"crop=iw:ih*740/1920:0:ih*660/1920,scale={RHYTHM_W}:{RHYTHM_H},format=gray")
     size = RHYTHM_W * RHYTHM_H
     frames = [raw[i:i + size] for i in range(0, len(raw) - size + 1, size)][int(TITLE_SECONDS * RHYTHM_FPS):]
     if len(frames) < 2:
@@ -1875,7 +1934,7 @@ def pip_rhythm_metrics(folder):
 
 
 def check_pip_rhythm(g, layout, subs):
-    remotion = g.path("node_modules/.bin/remotion")
+    remotion = _node_bin(g.project, "remotion")
     if not g.check(remotion.exists(), "能渲染包装层", f"运行 npm --prefix {g.project} install"):
         return
     tmp = g.path("_gate/rhythm_tmp")
@@ -1887,8 +1946,7 @@ def check_pip_rhythm(g, layout, subs):
         made = placeholder_aroll(public / "aroll.mp4", pip_config_frames(g.project))
         if not g.check(made.returncode == 0, "生成节奏测量用的占位口播", made.stderr.strip()[:160]):
             return
-        r = run([remotion, "render", "src/index.ts", "Main", "_gate/rhythm_tmp/main", "--sequence", f"--every-nth-frame={FPS // RHYTHM_FPS}", "--image-format=jpeg",
-                 "--scale=0.25", "--muted", "--concurrency=4", "--public-dir=_gate/rhythm_tmp/public", "--log=error"], 3600, cwd=g.project)
+        r = _run_remotion_seq(g.project, remotion, "Main", "_gate/rhythm_tmp/main", FPS // RHYTHM_FPS, 0.25, public_dir="_gate/rhythm_tmp/public", timeout=3600)
         m = pip_rhythm_metrics(tmp / "main") if r.returncode == 0 else None
         if not g.check(m is not None, "包装层渲染成功", "修掉渲染错误：" + (r.stderr or r.stdout).strip()[:200]):
             return
@@ -1932,8 +1990,8 @@ def stage_package_pip(g):
         check_pip_originality(g, scene_code, subs)
         check_pip_storyboard(g, subs, track, dur)
     for f in sorted(p for p in g.path("src").rglob("*") if p.is_file() and p.suffix in (".ts", ".tsx", ".json", ".css")):
-        g.files.add(str(f.relative_to(g.project)))
-    tsc = g.path("node_modules/.bin/tsc")
+        g.files.add(f.relative_to(g.project).as_posix())
+    tsc = _node_bin(g.project, "tsc")
     if g.check(tsc.exists(), "工程已安装 TypeScript", f"运行 npm --prefix {g.project} install"):
         r = run([tsc, "--noEmit", "-p", g.project], 300, cwd=g.project)
         tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[:8])

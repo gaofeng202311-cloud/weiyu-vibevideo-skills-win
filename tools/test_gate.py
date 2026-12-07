@@ -382,13 +382,23 @@ export const C1 = () => (<Clip n="c1" title={["标题一", "标题二", "title"]
                 os.utime(f, (self.tick, self.tick))
 
     def fake_tsc(self, code):
-        path = self.p / "node_modules/.bin/tsc"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"#!/bin/sh\n{'echo src/C1.tsx: error TS2322' if code else ''}\nexit {code}\n")
+        bin_dir = self.p / "node_modules/.bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        path = bin_dir / "tsc"
+        path.write_text(f"#!/bin/sh\n{'echo src/C1.tsx: error TS2322' if code else ''}\nexit {code}\n", encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
-        fake = self.p / "node_modules/.bin/remotion"
-        fake.write_text('#!/bin/sh\nmkdir -p "$4"\ncp "$FAKE_FRAMES"/*.jpeg "$4"/\n')
+        fake = bin_dir / "remotion"
+        fake.write_text('#!/bin/sh\nmkdir -p "$4"\ncp "$FAKE_FRAMES"/*.jpeg "$4"/\n', encoding="utf-8")
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        if os.name == "nt":
+            (bin_dir / "tsc.cmd").write_text(
+                f"@echo off\r\n{'echo src/C1.tsx: error TS2322\r\n' if code else ''}exit /b {code}\r\n",
+                encoding="utf-8",
+            )
+            (bin_dir / "remotion.cmd").write_text(
+                f'@echo off\r\n"{sys.executable}" -c "import glob, os, shutil, sys; d = sys.argv[1]; os.makedirs(d, exist_ok=True); [shutil.copy2(f, d) for f in glob.glob(os.path.join(os.environ[\'FAKE_FRAMES\'], \'*.jpeg\'))]" %4\r\n',
+                encoding="utf-8",
+            )
 
     def gate(self, stage, *extra):
         r = subprocess.run([sys.executable, str(self.kit / "tools/gate.py"), str(self.p), stage, *extra], capture_output=True, text=True, env=self.env)

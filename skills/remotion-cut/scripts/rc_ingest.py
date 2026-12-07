@@ -42,7 +42,10 @@ def make_master(video, cut, start, end, facts):
     length = (end if end is not None else facts["duration"]) - begin
     if facts["hdr"]:
         trim = [begin, length] if start is not None or end is not None else []
-        run("zsh", HERE / "to_sdr.sh", video, master, *trim)
+        if os.name == "nt" or not shutil.which("zsh"):
+            run(sys.executable, HERE / "to_sdr.py", video, master, *trim)
+        else:
+            run("zsh", HERE / "to_sdr.sh", video, master, *trim)
     else:     # -ss 放 -i 前并重编码：帧精确，音画同起点（流复制会从关键帧起，音画错开）
         run("ffmpeg", "-v", "error", "-y", "-ss", begin, "-i", video, "-t", length, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "libx264", "-preset", "medium", "-crf", "12",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", master)

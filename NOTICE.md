@@ -2,7 +2,7 @@
 
 Copyright © 2026 喂鱼（sakuraoxo）· https://github.com/sakuraoxo-clio/weiyu-vibevideo-skills
 
-本仓库按 CC BY-NC-SA 4.0 授权（见 `LICENSE`）。个人免费使用；任何商业用途须事先取得作者书面授权。署名请写：「喂鱼（sakuraoxo）· weiyu-vibevideo-skills」并附仓库链接。
+本仓库（`weiyu-vibevideo-skills-win`）基于原作者 **喂鱼（sakuraoxo）** 的 `weiyu-vibevideo-skills` 进行 Windows 跨平台与 CUDA GPU 适配二创，严格沿用相同的 [CC BY-NC-SA 4.0](LICENSE) 授权协议（个人免费使用、禁止商用、衍生作品须以相同协议开源并保留原作者署名与原仓库链接）。任何商业用途须事先取得原作者书面授权。署名请写：「喂鱼（sakuraoxo）· weiyu-vibevideo-skills」并附原仓库链接。
 
 ## 第三方内容
 

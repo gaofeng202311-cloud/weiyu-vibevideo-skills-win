@@ -37,8 +37,11 @@ def report():
 
 result = report()
 if any(result.values()) and not CHECK_ONLY:
-    print("缺字，重跑 scripts_subset.sh")
-    subprocess.run(["zsh", str(P / "scripts_subset.sh")], check=True)
+    print("缺字，重跑 scripts_subset")
+    if (P / "scripts_subset.py").is_file():
+        subprocess.run([sys.executable, str(P / "scripts_subset.py")], check=True)
+    else:
+        subprocess.run(["zsh", str(P / "scripts_subset.sh")], check=True)
     result = report()
 if any(result.values()):
     for font, chars in result.items():

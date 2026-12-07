@@ -24,12 +24,46 @@ a = ap.parse_args()
 W, H = 1080, 1920
 work = Path(a.out).resolve().parent.parent / "_work" / "_face_frames"
 shutil.rmtree(work, ignore_errors=True); work.mkdir(parents=True)
-subprocess.run(["ffmpeg", "-v", "error", "-i", a.video, "-vf", f"fps={a.fps},scale=540:960", "-q:v", "4", str(work / "%06d.jpg")], check=True)
-bin_ = HERE / "face" / "faces"
-if not bin_.exists():
-    subprocess.run(["swiftc", "-O", str(HERE / "face" / "faces.swift"), "-o", str(bin_)], check=True)
-rows = [json.loads(l) for l in subprocess.run([str(bin_), str(work)], capture_output=True, text=True, check=True).stdout.splitlines()]
-shutil.rmtree(work, ignore_errors=True)
+
+
+def detect_faces_yunet(frames_dir):
+    import cv2
+    import numpy as np
+    model_path = HERE.parents[2] / "_models/face_detection_yunet_2023mar.onnx"
+    if not model_path.is_file():
+        raise SystemExit(f"缺 YuNet 人脸模型 {model_path}，请先运行 python setup.py")
+    det = cv2.FaceDetectorYN.create(str(model_path), "", (540, 960), score_threshold=0.6, nms_threshold=0.3)
+    out = []
+    last_size = (540, 960)
+    for jpg in sorted(frames_dir.glob("*.jpg")):
+        img = cv2.imdecode(np.fromfile(str(jpg), dtype=np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            continue
+        ih, iw = img.shape[:2]
+        if (iw, ih) != last_size:
+            det.setInputSize((iw, ih))
+            last_size = (iw, ih)
+        _, faces = det.detect(img)
+        boxes = []
+        if faces is not None:
+            for row in faces:
+                x, y, w, h = float(row[0]), float(row[1]), float(row[2]), float(row[3])
+                boxes.append([(x + w / 2.0) / iw, (y + h / 2.0) / ih, w / iw, h / ih])
+        out.append({"f": jpg.name, "faces": boxes})
+    return out
+
+
+try:
+    subprocess.run(["ffmpeg", "-v", "error", "-i", a.video, "-vf", f"fps={a.fps},scale=540:960", "-q:v", "4", str(work / "%06d.jpg")], check=True)
+    if os.name == "nt" or not shutil.which("swiftc"):
+        rows = detect_faces_yunet(work)
+    else:
+        bin_ = HERE / "face" / "faces"
+        if not bin_.exists():
+            subprocess.run(["swiftc", "-O", str(HERE / "face" / "faces.swift"), "-o", str(bin_)], check=True)
+        rows = [json.loads(l) for l in subprocess.run([str(bin_), str(work)], capture_output=True, text=True, check=True).stdout.splitlines()]
+finally:
+    shutil.rmtree(work, ignore_errors=True)
 
 xs, ys, hs = [], [], []
 # 起点:全片每帧最大脸的位置中位数(第一帧可能把背景里的东西认成脸,一锁错后面全被当跳点丢掉)
@@ -73,7 +107,8 @@ def avg(v, k):
 
 k = max(1, round(a.smooth * a.fps / 2))
 res = {"fps": a.fps, **{n: [round(x, 1) for x in avg(med(fill(v)), k)] for n, v in (("x", xs), ("y", ys), ("h", hs))}}
-json.dump(res, open(a.out, "w"))
+with open(a.out, "w", encoding="utf-8") as fh:
+    json.dump(res, fh)
 sx = statistics.pstdev(res["x"]); sy = statistics.pstdev(res["y"])
 print(f"✓ {a.out}:{len(rows)} 帧,缺 {miss} 帧({miss / max(1, len(rows)):.0%});人脸中心 x {min(res['x']):.0f}–{max(res['x']):.0f}(σ{sx:.0f}),"
       f"y {min(res['y']):.0f}–{max(res['y']):.0f}(σ{sy:.0f}),脸高 {min(res['h']):.0f}–{max(res['h']):.0f}px")

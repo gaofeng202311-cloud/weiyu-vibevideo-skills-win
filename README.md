@@ -1,6 +1,41 @@
-# 喂鱼 AI 剪辑 Skills：人后大字 + 圆窗关系图
+# 喂鱼 AI 剪辑 Skills（Windows GPU 适配版）：人后大字 + 圆窗关系图
 
-> 作者：**喂鱼**（sakuraoxo）· 源码公开 · **个人免费使用 · 禁止商用** · [CC BY-NC-SA 4.0](LICENSE)
+> 原仓库作者：**喂鱼（sakuraoxo）** · 原项目：[sakuraoxo-clio/weiyu-vibevideo-skills](https://github.com/sakuraoxo-clio/weiyu-vibevideo-skills)
+> 本仓库为 **Windows（CUDA GPU / CPU）适配版** 二创开源 · **个人免费使用 · 禁止商用 · 相同方式共享** · [CC BY-NC-SA 4.0](LICENSE)
+
+## Windows 版适配说明
+
+本仓库基于 **喂鱼（sakuraoxo）** 开源的 macOS 原版进行 Windows 原生移植与 GPU 加速改造（完整保留原版 `AGENTS.md` 流程、分阶段 `gate.py` 质检与两套 Remotion 视觉风格）：
+
+- **环境与依赖初始化**：新增 [`setup.py`](setup.py)（替代 `setup.sh`），自动建 `.venv`、安装 `onnxruntime-gpu` + CUDA/cuDNN、`faster-whisper`、`opencv-python`，并缓存转写模型、RVM 抠像模型与 YuNet 人脸模型（加 `--cpu` 可装纯 CPU 版）。
+- **macOS Swift/Vision 跨平台平替**：
+  - 视频人像抠像（原 `seg.swift`）→ [`seg_win.py`](skills/behind-word-viz/scripts/seg_win.py)（RobustVideoMatting ONNX + RTX CUDA，CPU 自动回退）
+  - 封面单帧抠像（原 `seg_still.swift`）→ [`seg_still_win.py`](skills/behind-word-viz/scripts/cover/seg_still_win.py)
+  - 圆窗人脸跟踪（原 `faces.swift`）→ [`face_track.py`](skills/pip-board-viz/scripts/face_track.py) 接入 OpenCV YuNet
+  - HDR → SDR 色调映射（原 `to_sdr.swift`）→ [`to_sdr.py`](skills/remotion-cut/scripts/to_sdr.py)（FFmpeg `zscale + tonemap=hable`）
+  - Whisper 语音转写（[`rc_common.py`](skills/remotion-cut/scripts/rc_common.py)）支持 CUDA `float16` 自动加速并保留 CPU 回退
+- **Zsh 脚本全面 Python 化与 Windows 工具链修复**：新增 [`AGENTS.win.md`](AGENTS.win.md) 与 `new_project.py` / `person.py` / `review.py` / `export.py` / `subset_font.py` / `prep_sfx.py` / `scripts_subset.py` / `render_chunks.py`；修复 `gate.py`、`kit_python.py`、`qa.mjs` 及 Remotion 4.0.529 在 Windows 下的序列帧渲染问题（[`tools/remotion_seq_win.mjs`](tools/remotion_seq_win.mjs)）。
+
+### Windows 快速开始
+
+- 环境要求：Windows 10/11、Python 3.10+、Node 18+、FFmpeg（带 `ffprobe`）、Git；有 NVIDIA 显卡自动启用 CUDA 加速。
+
+```powershell
+git clone https://github.com/gaofeng202311-cloud/weiyu-vibevideo-skills-win.git
+cd weiyu-vibevideo-skills-win
+python setup.py
+```
+
+交给 AI 助手的话：
+
+```text
+请用这个 Windows 适配版仓库帮我剪视频：https://github.com/gaofeng202311-cloud/weiyu-vibevideo-skills-win
+克隆后运行 python setup.py，先读 AGENTS.win.md 再读 AGENTS.md，使用 .venv\Scripts\python.exe 按流程处理这条视频：<视频路径>
+```
+
+---
+
+## 原项目简介（by 喂鱼 sakuraoxo）
 
 把一条口播、直播或访谈视频交给 AI（Claude Code / Codex），它会按这套流程完成内容重构、开头、标题、封面、精剪、字幕，最后包装成两种竖屏风格：
 
@@ -57,7 +92,9 @@
 
 | 位置 | 内容 |
 |---|---|
+| `AGENTS.win.md` | **Windows 运行手册**（命令对照与 `.venv\Scripts\python.exe` 规范） |
 | `AGENTS.md` | AI 执行手册，从这里开始 |
+| `setup.py` | Windows / 跨平台环境初始化（`.venv`、CUDA GPU 依赖、模型缓存） |
 | `skills/behind-word-viz` | 人后大字风格包、模板、字体和音效 |
 | `skills/pip-board-viz` | 圆窗关系图风格包、模板、字体和音效 |
 | `skills/remotion-cut` | 转写、按字气口剪辑、Studio 预览 |

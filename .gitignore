@@ -19,3 +19,4 @@ skills/pip-board-viz/scripts/face/faces
 .helper-test/
 .venv/
 .venv.broken-*/
+_models/

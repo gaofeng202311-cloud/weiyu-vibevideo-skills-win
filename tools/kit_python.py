@@ -13,6 +13,7 @@
 不碰仓库里的 .venv（沙箱里的 AI 能改它）。render_helper.py 本身也不 import 这个模块。
 """
 import os
+import subprocess
 import sys
 
 MIN = (3, 10)
@@ -20,6 +21,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 VENV = os.path.join(ROOT, ".venv")
 TREES = ("tools", "skills", "cases")
 GUARD = "KIT_PYTHON_REEXEC"
+IS_WIN = os.name == "nt"
+BIN_DIR = "Scripts" if IS_WIN else "bin"
+PY_NAME = "python.exe" if IS_WIN else "python"
 
 
 def main_script():
@@ -36,28 +40,61 @@ def in_venv():
 
 
 def path_with_venv(current):
-    first = os.path.join(VENV, "bin")
-    return os.pathsep.join([first] + [p for p in current.split(os.pathsep) if p and p != first])
+    first = os.path.join(VENV, BIN_DIR)
+    parts = [p for p in current.split(os.pathsep) if p and p != first]
+    return os.pathsep.join([first] + parts)
+
+
+def _register_nvidia_dlls():
+    """On Windows, register all nvidia/**/*.dll dirs inside .venv for onnxruntime-gpu & ctranslate2."""
+    if not IS_WIN or not hasattr(os, "add_dll_directory"):
+        return
+    nvidia_root = os.path.join(VENV, "Lib", "site-packages", "nvidia")
+    if not os.path.isdir(nvidia_root):
+        return
+    extra = []
+    for root, _, files in os.walk(nvidia_root):
+        if any(f.lower().endswith(".dll") for f in files):
+            extra.append(root)
+            try:
+                os.add_dll_directory(root)
+            except OSError:
+                pass
+    if extra:
+        cur = os.environ.get("PATH", "").split(os.pathsep)
+        merged = extra + [p for p in cur if p and p not in extra]
+        os.environ["PATH"] = os.pathsep.join(merged)
 
 
 def ensure():
+    if IS_WIN:
+        os.environ.setdefault("PYTHONUTF8", "1")
+        os.environ.setdefault("PYTHONIOENCODING", "utf-8")
     if os.environ.get("RENDER_HELPER") or not main_script():
         return
-    python = os.path.join(VENV, "bin", "python")
-    usable = os.access(python, os.X_OK)
+    python = os.path.join(VENV, BIN_DIR, PY_NAME)
+    usable = os.path.isfile(python) and (IS_WIN or os.access(python, os.X_OK))
     if usable:
         os.environ["PATH"] = path_with_venv(os.environ.get("PATH", ""))
     if in_venv():
         os.environ.pop(GUARD, None)
+        _register_nvidia_dlls()
         return
     if usable and os.environ.get(GUARD) != VENV:
         os.environ[GUARD] = VENV      # .venv 坏掉时不反复重跑
         sys.stdout.flush()
         sys.stderr.flush()
-        os.execv(python, [python, *sys.argv])
+        if IS_WIN:
+            try:
+                raise SystemExit(subprocess.call([python, *sys.argv]))
+            except OSError:
+                pass
+        else:
+            os.execv(python, [python, *sys.argv])
     if sys.version_info < MIN:
+        hint = "python setup.py" if IS_WIN else "./setup.sh"
         sys.exit(f"❌ 这个工具包要 Python {MIN[0]}.{MIN[1]} 以上，现在用的是 {sys.version.split()[0]}（{sys.executable}）。\n"
-                 f"   先在仓库根目录运行 ./setup.sh：它会自动找 3.10+ 的 Python，把依赖装进 {VENV}，之后照常用 python3 运行即可。")
+                 f"   先在仓库根目录运行 {hint}：它会自动找 3.10+ 的 Python，把依赖装进 {VENV}，之后照常用 python 运行即可。")
 
 
 ensure()

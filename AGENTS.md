@@ -1,5 +1,7 @@
 # AI 剪辑执行手册
 
+> **Windows 环境提示**：当前在 Windows 上运行时，请先阅读 [`AGENTS.win.md`](AGENTS.win.md)，所有 `.sh` / `swift` / `python3` 命令按其中的 `.venv\Scripts\python.exe` + `.py` 对照表执行，无需 `render_helper.py`。
+
 ## Codex 必须遵守
 
 闸门：`python3 tools/gate.py <工程> plan|cut|preview|package|export`，按顺序过；前面文件一变，后面全部重过。风格在 plan 时封进戳记：圆窗工程由 `new_project.sh` 自动声明 `pip-board`，未声明的按人后大字；改风格要从 plan 重过。

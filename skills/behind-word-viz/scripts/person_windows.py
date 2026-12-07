@@ -12,7 +12,7 @@ import json, re, subprocess, sys
 from pathlib import Path
 P, n = Path(sys.argv[1]), sys.argv[2]
 SK = Path(__file__).parent
-T = (P / "src/behind.ts").read_text()
+T = (P / "src/behind.ts").read_text(encoding="utf-8")
 specs = json.loads(re.search(rf"BEHIND_{n.upper()}: BehindSpec\[\] = (\[.*?\]);", T, re.S).group(1))
 wins = sorted((max(0, s["from_"] - 0.2), s["to"] + 0.2) for s in specs)
 merged = []
@@ -23,12 +23,15 @@ src = P / f"public/aroll_{n}.mp4"
 W, H = map(int, subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(src)],
                                capture_output=True, text=True).stdout.strip().split(","))
 FPS = 30
+import shutil
+use_win = os.name == "nt" or not shutil.which("swift")
 for i, (a, b) in enumerate(merged):
     f0 = round(a * FPS); nf = round((b - a) * FPS)
     seg = P / f"_work/win_{n}_{i}.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{f0 / FPS:.6f}", "-i", str(src), "-frames:v", str(nf), "-an",
                     "-c:v", "libx264", "-crf", "12", "-preset", "fast", str(seg)], check=True)
-    seg_raw = subprocess.Popen(["swift", str(SK / "seg.swift"), str(seg), str(W), str(H)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    seg_cmd = [sys.executable, str(SK / "seg_win.py"), str(seg), str(W), str(H)] if use_win else ["swift", str(SK / "seg.swift"), str(seg), str(W), str(H)]
+    seg_raw = subprocess.Popen(seg_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     out = P / f"public/person_{n}_w{i}.webm"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(seg), "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
                     "-filter_complex", f"[1:v]gblur=sigma={1.2 * W / 720:.2f},format=gray[m];[0:v][m]alphamerge,format=yuva420p[v]", "-map", "[v]", "-an",

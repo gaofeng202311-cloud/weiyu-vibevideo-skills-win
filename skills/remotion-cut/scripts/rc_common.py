@@ -89,26 +89,51 @@ def load_audio(video):
     return np.frombuffer(raw.stdout, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def _load_whisper(model_name, threads, device, compute_type):
+    from faster_whisper import WhisperModel
+    try:     # 已缓存就完全离线加载
+        return WhisperModel(model_name, device=device, compute_type=compute_type, cpu_threads=threads, local_files_only=True)
+    except Exception:
+        return WhisperModel(model_name, device=device, compute_type=compute_type, cpu_threads=threads)
+
+
 def transcribe(video, model_name, language, threads):
     try:
-        from faster_whisper import WhisperModel
+        from faster_whisper import WhisperModel  # noqa: F401
     except ImportError:
-        sys.exit("缺少 faster-whisper：在仓库根目录重新运行 ./setup.sh（装进 .venv）")
+        sys.exit("缺少 faster-whisper：在仓库根目录运行 python setup.py（或 ./setup.sh）装进 .venv")
     audio = load_audio(video)
-    try:     # 已缓存就完全离线加载
-        model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=threads, local_files_only=True)
+    use_cuda = False
+    try:
+        import ctranslate2
+        use_cuda = ctranslate2.get_cuda_device_count() > 0
     except Exception:
-        model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=threads)
-    segments, _ = model.transcribe(audio, language=language, word_timestamps=True, vad_filter=True,
-                                   vad_parameters={"min_silence_duration_ms": 300},
-                                   initial_prompt="以下是普通话的句子，使用简体中文。", condition_on_previous_text=False)
-    words = []
-    total = len(audio) / 16000
-    for seg in segments:
-        for w in seg.words or []:
-            words.append({"text": w.word, "start": round(float(w.start), 3), "end": round(float(w.end), 3)})
-        print(f"\r  转写 {min(seg.end, total):.0f}/{total:.0f}s", end="", flush=True)
-    print()
+        pass
+
+    def _run_transcribe(model):
+        segments, _ = model.transcribe(audio, language=language, word_timestamps=True, vad_filter=True,
+                                       vad_parameters={"min_silence_duration_ms": 300},
+                                       initial_prompt="以下是普通话的句子，使用简体中文。", condition_on_previous_text=False)
+        words = []
+        total = len(audio) / 16000
+        for seg in segments:
+            for w in seg.words or []:
+                words.append({"text": w.word, "start": round(float(w.start), 3), "end": round(float(w.end), 3)})
+            print(f"\r  转写 {min(seg.end, total):.0f}/{total:.0f}s", end="", flush=True)
+        print()
+        return words
+
+    words = None
+    if use_cuda:
+        try:
+            model = _load_whisper(model_name, threads, "cuda", "float16")
+            words = _run_transcribe(model)
+        except Exception as e:
+            print(f"\n⚠️ Whisper CUDA 回退到 CPU: {e}")
+            words = None
+    if words is None:
+        model = _load_whisper(model_name, threads, "cpu", "int8")
+        words = _run_transcribe(model)
     if not words:
         sys.exit("没有识别出语音")
     return words
