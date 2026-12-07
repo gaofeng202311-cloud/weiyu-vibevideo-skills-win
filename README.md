@@ -1,7 +1,14 @@
 # 喂鱼 AI 剪辑 Skills（Windows GPU 适配版）：人后大字 + 圆窗关系图
 
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-0078D6)
+![GPU](https://img.shields.io/badge/GPU-NVIDIA%20CUDA%20%2F%20CPU-76B900)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)
+![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933)
+![Remotion](https://img.shields.io/badge/Remotion-4.0-0B84F3)
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](LICENSE)
+
 > 原仓库作者：**喂鱼（sakuraoxo）** · 原项目：[sakuraoxo-clio/weiyu-vibevideo-skills](https://github.com/sakuraoxo-clio/weiyu-vibevideo-skills)
-> 本仓库为 **Windows（CUDA GPU / CPU）适配版** 二创开源 · **个人免费使用 · 禁止商用 · 相同方式共享** · [CC BY-NC-SA 4.0](LICENSE)
+> Windows 版维护：[@gaofeng202311-cloud](https://github.com/gaofeng202311-cloud) · 本仓库为 **Windows（CUDA GPU / CPU）适配版** 二创开源 · **个人免费使用 · 禁止商用 · 相同方式共享** · [CC BY-NC-SA 4.0](LICENSE)
 
 ## Windows 版适配说明
 
@@ -83,6 +90,15 @@ python setup.py
 
 ## 交给 AI 的话
 
+**Windows（推荐）：**
+
+```text
+请用这个 Windows 适配版仓库帮我剪视频：https://github.com/gaofeng202311-cloud/weiyu-vibevideo-skills-win
+克隆后运行 python setup.py，先读 AGENTS.win.md 再读 AGENTS.md，使用 .venv\Scripts\python.exe 按流程处理这条视频：<视频路径>
+```
+
+**macOS（原版）：**
+
 ```text
 请用这个仓库帮我剪视频：https://github.com/sakuraoxo-clio/weiyu-vibevideo-skills
 克隆后运行 ./setup.sh，读 AGENTS.md，按里面的流程处理这条视频：<视频路径>
@@ -107,6 +123,15 @@ python setup.py
 公开版不含剪映草稿解密/写回工具，默认全程走 Remotion，不需要剪映。
 
 ## 环境
+
+### Windows 环境
+
+默认流程全程 Remotion，需要 **Windows 10/11、Python 3.10+、Node 18+、FFmpeg（含 `ffprobe`）与 Git**；检测到 NVIDIA 显卡时 `python setup.py` 会自动安装 CUDA 加速依赖（`onnxruntime-gpu` + `nvidia-cublas-cu12`，无需额外配置全局 CUDA Toolkit），也可加 `--cpu` 强制纯 CPU 版。
+
+- 统一通过仓库虚拟环境运行脚本：`.\.venv\Scripts\python.exe <脚本>`（Windows 上请勿直接调用指向微软商店的 `python3`）。
+- 本机可直接运行 Chromium、FFmpeg 与 ONNX/CUDA，**不需要**使用下方的 `render_helper.py` 双终端代理；详细命令对照见 [AGENTS.win.md](AGENTS.win.md)。
+
+### macOS 环境（原版）
 
 默认流程全程 Remotion，需要 macOS（人像抠像用 Vision）、Python 3.10+、Node 18+ 和 ffmpeg。`./setup.sh` 会自动找 3.10 以上的 Python（macOS 自带的 `python3` 是 3.9，不够用），在仓库里建 `.venv` 并把依赖装进去；找不到时会报错并给出安装命令。之后命令照常写 `python3 …`，仓库里的脚本会自己改用 `.venv`，不用手动激活。
 
@@ -136,6 +161,24 @@ codex        # 照常在默认沙箱里工作，AI 会自己用 tools/render_req
 **仍然存在的风险：** 工程里的 TS/TSX 会在沙箱外被打包并在 Chromium 里执行，等于拥有你账号的权限；Studio 开着时本机其他进程也能访问它的端口（只监听本机）。只对你信任的工程、你看得住的 AI 开这个助手，不用时关掉。
 
 ## 预览案例
+
+**Windows（PowerShell）：**
+
+```powershell
+# 人后大字案例
+.\.venv\Scripts\python.exe cases/prepare_case.py 01-1104-创业是事找人
+cd cases/01-1104-创业是事找人
+npm i
+npx remotion studio src/index.ts
+
+# 圆窗关系图案例
+.\.venv\Scripts\python.exe cases/pip-board/prepare_case.py 01-1022-只打顺风局上不了分
+cd cases/pip-board/01-1022-只打顺风局上不了分
+npm i
+npx remotion studio src/index.ts
+```
+
+**macOS / Linux：**
 
 ```bash
 python3 cases/prepare_case.py 01-1104-创业是事找人
